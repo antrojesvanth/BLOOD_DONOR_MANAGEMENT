@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav class="navbar" id="navbar"></nav>
+
+<div class="modal-overlay" id="userModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="userModalTitle">Add User</span>
+      <button class="modal-close" onclick="closeUserModal()">&times;</button>
+    </div>
+    <div id="userError" style="display:none;background:rgba(255,80,80,0.15);border:0.5px solid rgba(255,100,100,0.3);color:#FFB0B0;padding:9px 12px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:1rem;"></div>
+    <div class="form-group"><label>Full name *</label><input type="text" id="uName" placeholder="Full name"></div>
+    <div class="form-group"><label>Email *</label><input type="email" id="uEmail" placeholder="email@hospital.com"></div>
+    <div class="form-row">
+      <div class="form-group"><label>Password *</label><input type="password" id="uPass" placeholder="Min 6 chars"></div>
+      <div class="form-group"><label>Role *</label>
+        <select id="uRole"><option>Staff</option><option>Doctor</option><option>Admin</option></select>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:4px;">
+      <button class="btn btn-primary" onclick="saveUser()">Save</button>
+      <button class="btn" onclick="closeUserModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="flex-between mb-2">
+    <div>
+      <h1 class="page-title" style="margin-bottom:0;">Admin Panel</h1>
+      <p class="page-subtitle">System management &amp; user administration</p>
+    </div>
+  </div>
+
+  <div class="tabs" id="adminTabs">
+    <button class="tab active" onclick="switchTab('users',this)">User Management</button>
+    <button class="tab" onclick="switchTab('system',this)">System Settings</button>
+    <button class="tab" onclick="switchTab('logs',this)">Activity Logs</button>
+  </div>
+
+  <!-- Users tab -->
+  <div id="tab-users">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <p class="section-title" style="margin-bottom:0;">System users</p>
+      <button class="btn btn-primary" onclick="openUserModal()">+ Add User</button>
+    </div>
+    <div class="card" style="padding:0;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Role</th><th>Actions</th></tr></thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- System tab -->
+  <div id="tab-system" style="display:none;">
+    <div class="two-col">
+      <div class="card">
+        <p class="card-title">Hospital information</p>
+        <div class="form-group"><label>Hospital name</label><input type="text" value="City General Hospital" id="sHospital"></div>
+        <div class="form-group"><label>Blood bank contact</label><input type="text" value="+91 431 234 5678" id="sContact"></div>
+        <div class="form-group"><label>Address</label><input type="text" value="Tiruchirappalli, Tamil Nadu" id="sAddress"></div>
+        <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+      </div>
+      <div class="card">
+        <p class="card-title">Stock thresholds</p>
+        <div class="form-group"><label>Critical level (units)</label><input type="number" value="5" id="sCritical" min="1"></div>
+        <div class="form-group"><label>Low level (units)</label><input type="number" value="15" id="sLow" min="1"></div>
+        <div class="form-group"><label>Donation interval (days)</label><input type="number" value="90" id="sInterval" min="56"></div>
+        <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:1rem;">
+      <p class="card-title">Danger zone</p>
+      <p style="font-size:13px;color:var(--tx2);margin-bottom:1rem;">These actions are irreversible. Use with extreme caution.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn btn-danger" onclick="resetData()">Reset all data to defaults</button>
+        <button class="btn btn-danger" onclick="clearActivity()">Clear activity log</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs tab -->
+  <div id="tab-logs" style="display:none;">
+    <div class="flex-between" style="margin-bottom:12px;">
+      <p class="section-title" style="margin-bottom:0;">Activity log</p>
+      <button class="btn btn-sm" onclick="clearActivity()">Clear log</button>
+    </div>
+    <div class="card" style="padding:0;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Time</th><th>Event</th><th>Blood type</th><th>Status</th></tr></thead>
+          <tbody id="logsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  BB.requireAuth();
+  const u = BB.getUser();
+  if (u.role !== 'Admin') { BB.toast('Admin access only.', 'crit'); setTimeout(()=>window.location.href='dashboard.html', 1500); }
+  BB.injectNav('admin');
+
+  let editUserId = null;
+
+  function switchTab(name, btn) {
+    ['users','system','logs'].forEach(t => {
+      document.getElementById('tab-'+t).style.display = 'none';
+    });
+    document.getElementById('tab-'+name).style.display = 'block';
+    document.querySelectorAll('#adminTabs .tab').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    if (name === 'logs') renderLogs();
+  }
+
+  function renderUsers() {
+    const users = BB.load('users', []);
+    document.getElementById('usersBody').innerHTML = users.map(u => `
+      <tr>
+        <td class="text-mono text-dim">${u.id}</td>
+        <td style="font-weight:500;color:#fff">${u.name}</td>
+        <td class="text-dim">${u.email}</td>
+        <td>${u.role==='Admin'?BB.badge('Admin','badge-crit'):u.role==='Doctor'?BB.badge('Doctor','badge-info'):BB.badge('Staff','badge-ok')}</td>
+        <td>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-sm" onclick="openUserModal('${u.id}')">Edit</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteUser('${u.id}')">Del</button>
+          </div>
+        </td>
+      </tr>`).join('');
+  }
+
+  function openUserModal(id = null) {
+    editUserId = id;
+    document.getElementById('userError').style.display = 'none';
+    document.getElementById('userModalTitle').textContent = id ? 'Edit User' : 'Add User';
+    if (id) {
+      const user = BB.load('users',[]).find(x=>x.id===id);
+      if (user) {
+        document.getElementById('uName').value  = user.name;
+        document.getElementById('uEmail').value = user.email;
+        document.getElementById('uPass').value  = user.password;
+        document.getElementById('uRole').value  = user.role;
+      }
+    } else {
+      ['uName','uEmail','uPass'].forEach(i=>document.getElementById(i).value='');
+      document.getElementById('uRole').value = 'Staff';
+    }
+    document.getElementById('userModal').classList.add('open');
+  }
+
+  function closeUserModal() { document.getElementById('userModal').classList.remove('open'); editUserId = null; }
+
+  function saveUser() {
+    const err  = document.getElementById('userError');
+    const name = document.getElementById('uName').value.trim();
+    const email= document.getElementById('uEmail').value.trim().toLowerCase();
+    const pass = document.getElementById('uPass').value;
+    if (!name||!email||!pass) { err.textContent='All fields are required.'; err.style.display='block'; return; }
+    if (pass.length < 6) { err.textContent='Password must be at least 6 characters.'; err.style.display='block'; return; }
+    err.style.display = 'none';
+    let users = BB.load('users',[]);
+    const data = { name, email, password: pass, role: document.getElementById('uRole').value };
+    if (editUserId) {
+      users = users.map(u => u.id===editUserId ? { ...u, ...data } : u);
+    } else {
+      data.id = 'U-' + String(users.length+1).padStart(3,'0');
+      users.push(data);
+    }
+    BB.save('users', users);
+    closeUserModal(); renderUsers();
+    BB.toast(editUserId ? 'User updated.' : 'User created.', 'ok');
+  }
+
+  function deleteUser(id) {
+    const cur = BB.getUser();
+    if (cur.id === id) { BB.toast('Cannot delete your own account.','crit'); return; }
+    if (!confirm('Delete this user?')) return;
+    BB.save('users', BB.load('users',[]).filter(u=>u.id!==id));
+    renderUsers(); BB.toast('User deleted.','warn');
+  }
+
+  function renderLogs() {
+    const logs = BB.load('activity', []);
+    document.getElementById('logsBody').innerHTML = logs.length ? logs.map(l=>`
+      <tr><td class="text-dim">${l.date||'—'}</td><td class="text-mono text-dim">${l.time}</td><td>${l.event}</td><td>${BB.bloodHtml(l.type)}</td><td>${BB.statusBadge(l.status)}</td></tr>`)
+      .join('') : '<tr><td colspan="5" style="text-align:center;color:var(--tx3);padding:2rem;">No activity recorded.</td></tr>';
+  }
+
+  function clearActivity() {
+    if (!confirm('Clear all activity logs?')) return;
+    BB.save('activity', []); renderLogs(); BB.toast('Activity log cleared.','warn');
+  }
+
+  function saveSettings() { BB.toast('Settings saved.','ok'); }
+
+  function resetData() {
+    if (!confirm('This will reset ALL data to defaults. Continue?')) return;
+    localStorage.removeItem('bb_seeded');
+    ['donors','inventory','requests','inventory_stock','activity','users'].forEach(k=>localStorage.removeItem('bb_'+k));
+    BB.seedData(); renderUsers(); BB.toast('Data reset to defaults.','warn');
+  }
+
+  renderUsers();
+</script>
+</body>
+</html>

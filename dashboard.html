@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav class="navbar" id="navbar"></nav>
+
+<div class="container">
+  <div class="flex-between mb-2">
+    <div>
+      <h1 class="page-title" style="margin-bottom:0;" id="greeting">Good morning</h1>
+      <p class="page-subtitle">Here's what's happening at the blood bank today.</p>
+    </div>
+    <div style="font-size:13px;color:var(--tx3);" id="dateDisplay"></div>
+  </div>
+
+  <div id="alerts"></div>
+
+  <div class="metrics" id="metrics"></div>
+
+  <p class="section-title">Blood stock overview</p>
+  <div class="blood-grid" id="bloodGrid"></div>
+
+  <div class="two-col">
+    <div>
+      <p class="section-title">Recent activity</p>
+      <div class="card" style="padding:0;">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Time</th><th>Event</th><th>Type</th><th>Status</th></tr></thead>
+            <tbody id="activityBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="section-title">Blood compatibility</p>
+      <div class="card" style="padding:0;">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Type</th><th>Donates to</th><th>Receives from</th></tr></thead>
+            <tbody>
+              <tr><td class="text-red">O-</td><td class="text-dim">All types</td><td class="text-dim">O- only</td></tr>
+              <tr><td class="text-red">O+</td><td class="text-dim">O+, A+, B+, AB+</td><td class="text-dim">O+, O-</td></tr>
+              <tr><td class="text-red">A-</td><td class="text-dim">A-, A+, AB-, AB+</td><td class="text-dim">A-, O-</td></tr>
+              <tr><td class="text-red">A+</td><td class="text-dim">A+, AB+</td><td class="text-dim">A+, A-, O+, O-</td></tr>
+              <tr><td class="text-red">B-</td><td class="text-dim">B-, B+, AB-, AB+</td><td class="text-dim">B-, O-</td></tr>
+              <tr><td class="text-red">B+</td><td class="text-dim">B+, AB+</td><td class="text-dim">B+, B-, O+, O-</td></tr>
+              <tr><td class="text-red">AB-</td><td class="text-dim">AB-, AB+</td><td class="text-dim">A-, B-, O-, AB-</td></tr>
+              <tr><td class="text-red">AB+</td><td class="text-dim">AB+ only</td><td class="text-dim">All types</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  BB.requireAuth();
+  BB.injectNav('dashboard');
+
+  const user = BB.getUser();
+  const hour = new Date().getHours();
+  document.getElementById('greeting').textContent =
+    `Good ${hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}, ${user.name.split(' ')[0]}`;
+  document.getElementById('dateDisplay').textContent =
+    new Date().toLocaleDateString('en-IN', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+
+  function renderDashboard() {
+    const stock    = BB.load('inventory_stock', {});
+    const donors   = BB.load('donors', []);
+    const requests = BB.load('requests', []);
+    const activity = BB.load('activity', []);
+
+    // Alerts
+    let alertHtml = '';
+    Object.entries(stock).forEach(([t, u]) => {
+      if (u <= 5) alertHtml += `<div class="alert alert-crit">&#9888; Critical — ${t} has only ${u} unit${u!==1?'s':''} remaining. Donors urgently needed.</div>`;
+      else if (u <= 10) alertHtml += `<div class="alert alert-warn">&#9888; Low stock — ${t} has ${u} units. Consider scheduling a donation camp.</div>`;
+    });
+    document.getElementById('alerts').innerHTML = alertHtml;
+
+    // Metrics
+    const totalUnits = Object.values(stock).reduce((a,b)=>a+b, 0);
+    const pending    = requests.filter(r => r.status === 'Pending').length;
+    const urgent     = requests.filter(r => r.status === 'Pending' && (r.priority==='Urgent'||r.priority==='Emergency')).length;
+    document.getElementById('metrics').innerHTML = `
+      <div class="metric"><div class="metric-label">Total donors</div><div class="metric-value">${donors.length.toLocaleString()}</div><div class="metric-sub">registered donors</div></div>
+      <div class="metric"><div class="metric-label">Units available</div><div class="metric-value">${totalUnits}</div><div class="metric-sub">across all blood types</div></div>
+      <div class="metric" style="${urgent?'border-color:rgba(255,120,120,0.4);':''}"><div class="metric-label">Pending requests</div><div class="metric-value" style="${urgent?'color:#FFB0B0':'}'}">${pending}</div><div class="metric-sub">${urgent} urgent / emergency</div></div>
+      <div class="metric"><div class="metric-label">Donations today</div><div class="metric-value">23</div><div class="metric-sub">goal: 30</div></div>`;
+
+    // Blood grid
+    let bgHtml = '';
+    BB.bloodTypes.forEach(t => {
+      const u = stock[t] || 0;
+      const pct = Math.min(100, Math.round(u / 80 * 100));
+      const lv = BB.stockLevel(u);
+      bgHtml += `<div class="blood-card">
+        <div class="blood-type">${t}</div>
+        <div class="blood-units">${u} units</div>
+        <div class="blood-bar-bg"><div class="blood-bar" style="width:${pct}%;background:${BB.barColor(u)}"></div></div>
+        <div style="margin-top:6px">${BB.badge(lv.label, lv.cls)}</div>
+      </div>`;
+    });
+    document.getElementById('bloodGrid').innerHTML = bgHtml;
+
+    // Activity
+    document.getElementById('activityBody').innerHTML = activity.slice(0, 8).map(a => `
+      <tr>
+        <td class="text-mono text-dim">${a.time}</td>
+        <td>${a.event}</td>
+        <td>${BB.bloodHtml(a.type)}</td>
+        <td>${BB.statusBadge(a.status)}</td>
+      </tr>`).join('');
+  }
+
+  renderDashboard();
+</script>
+</body>
+</html>

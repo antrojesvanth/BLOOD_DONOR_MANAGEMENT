@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reports — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+<nav class="navbar" id="navbar"></nav>
+
+<div class="container">
+  <div class="flex-between mb-2">
+    <div>
+      <h1 class="page-title" style="margin-bottom:0;">Reports & Analytics</h1>
+      <p class="page-subtitle">Blood bank statistics and insights</p>
+    </div>
+    <button class="btn" onclick="window.print()">&#128438; Print Report</button>
+  </div>
+
+  <div class="metrics" id="sumMetrics"></div>
+
+  <div class="two-col" style="margin-bottom:1.5rem;">
+    <div class="card">
+      <p class="card-title">Blood stock levels</p>
+      <canvas id="stockChart" height="200"></canvas>
+    </div>
+    <div class="card">
+      <p class="card-title">Request status breakdown</p>
+      <canvas id="reqChart" height="200"></canvas>
+    </div>
+  </div>
+
+  <div class="two-col" style="margin-bottom:1.5rem;">
+    <div class="card">
+      <p class="card-title">Donor blood type distribution</p>
+      <canvas id="donorChart" height="200"></canvas>
+    </div>
+    <div class="card">
+      <p class="card-title">Request priority breakdown</p>
+      <canvas id="prioChart" height="200"></canvas>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div>
+      <p class="section-title">Critical stock items</p>
+      <div class="card" style="padding:0;">
+        <table>
+          <thead><tr><th>Blood type</th><th>Units</th><th>Status</th><th>Action needed</th></tr></thead>
+          <tbody id="criticalBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <p class="section-title">Pending urgent requests</p>
+      <div class="card" style="padding:0;">
+        <table>
+          <thead><tr><th>Request ID</th><th>Type</th><th>Patient</th><th>Priority</th></tr></thead>
+          <tbody id="urgentBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  BB.requireAuth();
+  BB.injectNav('reports');
+
+  Chart.defaults.color = 'rgba(255,255,255,0.6)';
+  Chart.defaults.borderColor = 'rgba(255,255,255,0.1)';
+
+  function renderReports() {
+    const stock   = BB.load('inventory_stock', {});
+    const donors  = BB.load('donors', []);
+    const reqs    = BB.load('requests', []);
+
+    const totalUnits = Object.values(stock).reduce((a,b)=>a+b, 0);
+    const pending    = reqs.filter(r=>r.status==='Pending').length;
+    const fulfilled  = reqs.filter(r=>r.status==='Fulfilled').length;
+    const critical   = Object.entries(stock).filter(([,u])=>u<=5).length;
+
+    document.getElementById('sumMetrics').innerHTML = `
+      <div class="metric"><div class="metric-label">Total units</div><div class="metric-value">${totalUnits}</div><div class="metric-sub">in stock</div></div>
+      <div class="metric"><div class="metric-label">Registered donors</div><div class="metric-value">${donors.length}</div></div>
+      <div class="metric"><div class="metric-label">Requests fulfilled</div><div class="metric-value" style="color:#7DF0A0">${fulfilled}</div></div>
+      <div class="metric" style="${critical?'border-color:rgba(255,100,100,0.4)':''}"><div class="metric-label">Critical types</div><div class="metric-value" style="${critical?'color:#FFB0B0':''}">${critical}</div><div class="metric-sub">below 5 units</div></div>`;
+
+    // Stock chart
+    new Chart(document.getElementById('stockChart'), {
+      type: 'bar',
+      data: {
+        labels: BB.bloodTypes,
+        datasets: [{
+          label: 'Units',
+          data: BB.bloodTypes.map(t => stock[t] || 0),
+          backgroundColor: BB.bloodTypes.map(t => (stock[t]||0) <= 5 ? 'rgba(255,120,120,0.7)' : (stock[t]||0) <= 15 ? 'rgba(255,200,80,0.7)' : 'rgba(100,220,140,0.7)'),
+          borderRadius: 4,
+        }]
+      },
+      options: { responsive:true, plugins:{ legend:{ display:false } }, scales:{ y:{ beginAtZero:true } } }
+    });
+
+    // Request status doughnut
+    const statuses = ['Pending','Processing','Fulfilled','Cancelled'];
+    const statusCounts = statuses.map(s=>reqs.filter(r=>r.status===s).length);
+    new Chart(document.getElementById('reqChart'), {
+      type: 'doughnut',
+      data: {
+        labels: statuses,
+        datasets: [{ data: statusCounts, backgroundColor: ['rgba(255,200,50,0.8)','rgba(100,160,255,0.8)','rgba(100,220,140,0.8)','rgba(255,100,100,0.8)'], borderWidth: 0 }]
+      },
+      options: { responsive:true, plugins:{ legend:{ position:'bottom' } } }
+    });
+
+    // Donor distribution
+    const donorByType = {};
+    BB.bloodTypes.forEach(t => { donorByType[t] = donors.filter(d=>d.bloodType===t).length; });
+    new Chart(document.getElementById('donorChart'), {
+      type: 'bar',
+      data: {
+        labels: BB.bloodTypes,
+        datasets: [{ label:'Donors', data: BB.bloodTypes.map(t=>donorByType[t]), backgroundColor:'rgba(255,120,120,0.65)', borderRadius:4 }]
+      },
+      options: { responsive:true, plugins:{ legend:{ display:false } }, scales:{ y:{ beginAtZero:true } } }
+    });
+
+    // Priority doughnut
+    const prios = ['Routine','Urgent','Emergency'];
+    const prioCounts = prios.map(p=>reqs.filter(r=>r.priority===p).length);
+    new Chart(document.getElementById('prioChart'), {
+      type: 'doughnut',
+      data: {
+        labels: prios,
+        datasets: [{ data: prioCounts, backgroundColor: ['rgba(100,160,255,0.8)','rgba(255,200,50,0.8)','rgba(255,100,100,0.8)'], borderWidth:0 }]
+      },
+      options: { responsive:true, plugins:{ legend:{ position:'bottom' } } }
+    });
+
+    // Critical stock
+    document.getElementById('criticalBody').innerHTML = Object.entries(stock)
+      .filter(([,u])=>u<=15)
+      .sort((a,b)=>a[1]-b[1])
+      .map(([t,u]) => {
+        const lv = BB.stockLevel(u);
+        return `<tr><td>${BB.bloodHtml(t)}</td><td>${u}</td><td>${BB.badge(lv.label,lv.cls)}</td><td class="text-dim" style="font-size:12px;">${u<=5?'Urgent donor campaign':'Schedule donation'}</td></tr>`;
+      }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--tx3);padding:1rem;">All types adequately stocked.</td></tr>';
+
+    // Urgent requests
+    document.getElementById('urgentBody').innerHTML = reqs
+      .filter(r=>r.status==='Pending'&&(r.priority==='Urgent'||r.priority==='Emergency'))
+      .map(r => `<tr><td class="text-mono text-dim">${r.id}</td><td>${BB.bloodHtml(r.bloodType)}</td><td>${r.patientName}</td><td>${BB.priorityBadge(r.priority)}</td></tr>`)
+      .join('') || '<tr><td colspan="4" style="text-align:center;color:var(--tx3);padding:1rem;">No urgent requests pending.</td></tr>';
+  }
+
+  renderReports();
+</script>
+</body>
+</html>

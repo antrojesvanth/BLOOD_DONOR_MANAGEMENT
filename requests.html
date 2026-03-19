@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Requests — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav class="navbar" id="navbar"></nav>
+
+<div class="modal-overlay" id="reqModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="reqModalTitle">New Blood Request</span>
+      <button class="modal-close" onclick="closeReqModal()">&times;</button>
+    </div>
+    <div id="reqError" style="display:none;background:rgba(255,80,80,0.15);border:0.5px solid rgba(255,100,100,0.3);color:#FFB0B0;padding:9px 12px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:1rem;"></div>
+    <div class="form-row">
+      <div class="form-group"><label>Patient name *</label><input type="text" id="rPatient" placeholder="Full name"></div>
+      <div class="form-group"><label>Patient ID</label><input type="text" id="rPatientId" placeholder="Hospital ID"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Blood type *</label>
+        <select id="rBloodType">
+          <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+          <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Units required *</label><input type="number" id="rUnits" placeholder="e.g. 2" min="1" max="20"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Ward / department *</label><input type="text" id="rWard" placeholder="e.g. ICU, Surgery"></div>
+      <div class="form-group"><label>Priority *</label>
+        <select id="rPriority"><option>Routine</option><option>Urgent</option><option>Emergency</option></select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Requesting doctor</label><input type="text" id="rDoctor" placeholder="Dr. Name"></div>
+      <div class="form-group"><label>Required by date</label><input type="date" id="rDate"></div>
+    </div>
+    <div class="form-group"><label>Notes</label><textarea id="rNotes" placeholder="Additional notes..." style="resize:vertical;height:70px;"></textarea></div>
+    <div style="display:flex;gap:8px;margin-top:4px;">
+      <button class="btn btn-primary" onclick="saveReq()">Submit Request</button>
+      <button class="btn" onclick="closeReqModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="flex-between mb-2">
+    <div>
+      <h1 class="page-title" style="margin-bottom:0;">Blood Requests</h1>
+      <p class="page-subtitle">Manage transfusion and blood supply requests</p>
+    </div>
+    <button class="btn btn-primary" onclick="openReqModal()">+ New Request</button>
+  </div>
+
+  <div id="urgentAlerts"></div>
+
+  <div class="metrics" id="reqMetrics" style="grid-template-columns:repeat(4,minmax(0,1fr));"></div>
+
+  <div style="display:flex;gap:8px;margin-bottom:1rem;flex-wrap:wrap;">
+    <select id="fStatus" onchange="renderReqs()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:8px 12px;font-family:inherit;font-size:13px;">
+      <option value="">All statuses</option>
+      <option>Pending</option><option>Processing</option><option>Fulfilled</option><option>Cancelled</option>
+    </select>
+    <select id="fPriority" onchange="renderReqs()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:8px 12px;font-family:inherit;font-size:13px;">
+      <option value="">All priorities</option>
+      <option>Emergency</option><option>Urgent</option><option>Routine</option>
+    </select>
+    <select id="fType" onchange="renderReqs()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:8px 12px;font-family:inherit;font-size:13px;">
+      <option value="">All blood types</option>
+      <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+      <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+    </select>
+  </div>
+
+  <div class="card" style="padding:0;">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Req ID</th><th>Patient</th><th>Type</th><th>Units</th><th>Ward</th><th>Priority</th><th>Doctor</th><th>Date</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="reqBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  BB.requireAuth();
+  BB.injectNav('requests');
+
+  let editReqId = null;
+
+  function renderMetrics() {
+    const reqs = BB.load('requests', []);
+    const pending   = reqs.filter(r=>r.status==='Pending').length;
+    const urgent    = reqs.filter(r=>r.status==='Pending'&&(r.priority==='Urgent'||r.priority==='Emergency')).length;
+    const fulfilled = reqs.filter(r=>r.status==='Fulfilled').length;
+    const emergency = reqs.filter(r=>r.status==='Pending'&&r.priority==='Emergency').length;
+    document.getElementById('reqMetrics').innerHTML = `
+      <div class="metric"><div class="metric-label">Total requests</div><div class="metric-value">${reqs.length}</div></div>
+      <div class="metric" style="${pending?'border-color:rgba(255,200,80,0.4);':''}"><div class="metric-label">Pending</div><div class="metric-value" style="color:${pending?'#FFD96B':'#fff'}">${pending}</div></div>
+      <div class="metric" style="${emergency?'border-color:rgba(255,100,100,0.4);':''}"><div class="metric-label">Emergency</div><div class="metric-value" style="color:${emergency?'#FFB0B0':'#fff'}">${emergency}</div></div>
+      <div class="metric"><div class="metric-label">Fulfilled</div><div class="metric-value" style="color:#7DF0A0">${fulfilled}</div></div>`;
+
+    let alerts = '';
+    if (emergency) alerts += `<div class="alert alert-crit">&#9888; ${emergency} emergency request${emergency!==1?'s':''} require immediate attention!</div>`;
+    if (urgent) alerts += `<div class="alert alert-warn">&#9888; ${urgent} urgent request${urgent!==1?'s':''} pending fulfillment.</div>`;
+    document.getElementById('urgentAlerts').innerHTML = alerts;
+  }
+
+  function renderReqs() {
+    const fs = document.getElementById('fStatus').value;
+    const fp = document.getElementById('fPriority').value;
+    const ft = document.getElementById('fType').value;
+    let reqs = BB.load('requests', []);
+    if (fs) reqs = reqs.filter(r=>r.status===fs);
+    if (fp) reqs = reqs.filter(r=>r.priority===fp);
+    if (ft) reqs = reqs.filter(r=>r.bloodType===ft);
+
+    document.getElementById('reqBody').innerHTML = reqs.length ? reqs.map(r => `
+      <tr>
+        <td class="text-mono text-dim">${r.id}</td>
+        <td style="font-weight:500;color:#fff">${r.patientName}</td>
+        <td>${BB.bloodHtml(r.bloodType)}</td>
+        <td>${r.units}</td>
+        <td class="text-dim">${r.ward}</td>
+        <td>${BB.priorityBadge(r.priority)}</td>
+        <td class="text-dim">${r.doctor||'—'}</td>
+        <td class="text-dim">${r.date||'—'}</td>
+        <td>${BB.statusBadge(r.status)}</td>
+        <td>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            ${r.status==='Pending'||r.status==='Processing'
+              ? `<button class="btn btn-sm" style="background:rgba(100,220,140,0.18);color:#7DF0A0;border-color:rgba(100,220,140,0.3);" onclick="fulfillReq('${r.id}')">Fulfill</button>` : ''}
+            <button class="btn btn-sm" onclick="openReqModal('${r.id}')">Edit</button>
+            <button class="btn btn-sm btn-danger" onclick="cancelReq('${r.id}')">Cancel</button>
+          </div>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="10" style="text-align:center;color:var(--tx3);padding:2rem;">No requests found.</td></tr>';
+  }
+
+  function fulfillReq(id) {
+    let reqs = BB.load('requests', []);
+    reqs = reqs.map(r => r.id === id ? { ...r, status:'Fulfilled' } : r);
+    BB.save('requests', reqs);
+    const r = reqs.find(x=>x.id===id);
+    BB.logActivity('Request fulfilled', r.bloodType, 'Done');
+    renderMetrics(); renderReqs();
+    BB.toast('Request marked as fulfilled.', 'ok');
+  }
+
+  function cancelReq(id) {
+    if (!confirm('Cancel this request?')) return;
+    let reqs = BB.load('requests', []);
+    reqs = reqs.map(r => r.id === id ? { ...r, status:'Cancelled' } : r);
+    BB.save('requests', reqs);
+    renderMetrics(); renderReqs();
+    BB.toast('Request cancelled.', 'warn');
+  }
+
+  function openReqModal(id = null) {
+    editReqId = id;
+    document.getElementById('reqError').style.display = 'none';
+    document.getElementById('reqModalTitle').textContent = id ? 'Edit Request' : 'New Blood Request';
+    if (id) {
+      const r = BB.load('requests',[]).find(x=>x.id===id);
+      if (r) {
+        document.getElementById('rPatient').value   = r.patientName || '';
+        document.getElementById('rPatientId').value = r.patientId || '';
+        document.getElementById('rBloodType').value = r.bloodType || 'A+';
+        document.getElementById('rUnits').value     = r.units || '';
+        document.getElementById('rWard').value      = r.ward || '';
+        document.getElementById('rPriority').value  = r.priority || 'Routine';
+        document.getElementById('rDoctor').value    = r.doctor || '';
+        document.getElementById('rDate').value      = r.date || '';
+        document.getElementById('rNotes').value     = r.notes || '';
+      }
+    } else {
+      ['rPatient','rPatientId','rUnits','rWard','rDoctor','rDate','rNotes'].forEach(i=>document.getElementById(i).value='');
+      document.getElementById('rBloodType').value = 'A+';
+      document.getElementById('rPriority').value  = 'Routine';
+      document.getElementById('rDate').value = new Date().toISOString().slice(0,10);
+    }
+    document.getElementById('reqModal').classList.add('open');
+  }
+
+  function closeReqModal() { document.getElementById('reqModal').classList.remove('open'); editReqId = null; }
+
+  function saveReq() {
+    const err = document.getElementById('reqError');
+    const patient = document.getElementById('rPatient').value.trim();
+    const ward    = document.getElementById('rWard').value.trim();
+    const units   = document.getElementById('rUnits').value;
+    if (!patient || !ward || !units) { err.textContent='Patient name, ward and units are required.'; err.style.display='block'; return; }
+    err.style.display = 'none';
+
+    let reqs = BB.load('requests', []);
+    const data = {
+      patientName: patient,
+      patientId:   document.getElementById('rPatientId').value,
+      bloodType:   document.getElementById('rBloodType').value,
+      units:       parseInt(units),
+      ward, 
+      priority:    document.getElementById('rPriority').value,
+      doctor:      document.getElementById('rDoctor').value,
+      date:        document.getElementById('rDate').value,
+      notes:       document.getElementById('rNotes').value,
+    };
+    if (editReqId) {
+      reqs = reqs.map(r => r.id === editReqId ? { ...r, ...data } : r);
+    } else {
+      data.id = BB.nextId('R', 'requests');
+      data.status = 'Pending';
+      reqs.unshift(data);
+      BB.logActivity('New request', data.bloodType, 'Pending');
+    }
+    BB.save('requests', reqs);
+    closeReqModal();
+    renderMetrics(); renderReqs();
+    BB.toast(editReqId ? 'Request updated.' : 'Request submitted!', 'ok');
+  }
+
+  renderMetrics();
+  renderReqs();
+</script>
+</body>
+</html>

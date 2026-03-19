@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inventory — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav class="navbar" id="navbar"></nav>
+
+<!-- Add Unit Modal -->
+<div class="modal-overlay" id="unitModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="unitModalTitle">Add Blood Unit</span>
+      <button class="modal-close" onclick="closeUnitModal()">&times;</button>
+    </div>
+    <div id="unitError" style="display:none;background:rgba(255,80,80,0.15);border:0.5px solid rgba(255,100,100,0.3);color:#FFB0B0;padding:9px 12px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:1rem;"></div>
+    <div class="form-row">
+      <div class="form-group"><label>Blood type *</label>
+        <select id="uBloodType">
+          <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+          <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Source *</label>
+        <select id="uSource"><option>Walk-in</option><option>Camp</option><option>Drive</option><option>Referral</option></select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Collection date *</label><input type="date" id="uCollected"></div>
+      <div class="form-group"><label>Expiry date *</label><input type="date" id="uExpires"></div>
+    </div>
+    <div class="form-group"><label>Donor ID (optional)</label><input type="text" id="uDonorId" placeholder="e.g. D-1001"></div>
+    <div class="form-group"><label>Status</label>
+      <select id="uStatus"><option>Available</option><option>Reserved</option><option>Quarantine</option></select>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:4px;">
+      <button class="btn btn-primary" onclick="saveUnit()">Save Unit</button>
+      <button class="btn" onclick="closeUnitModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="flex-between mb-2">
+    <div>
+      <h1 class="page-title" style="margin-bottom:0;">Inventory</h1>
+      <p class="page-subtitle">Blood unit stock and management</p>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn" onclick="updateStock()">Update Stock Counts</button>
+      <button class="btn btn-primary" onclick="openUnitModal()">+ Add Unit</button>
+    </div>
+  </div>
+
+  <p class="section-title">Current stock by blood type</p>
+  <div class="blood-grid" id="bloodGrid"></div>
+
+  <div id="stockAlerts" style="margin-bottom:1rem;"></div>
+
+  <div class="section-header">
+    <p class="section-title" style="margin-bottom:0;">Unit log</p>
+    <div style="display:flex;gap:8px;">
+      <select id="filterType" onchange="renderLog()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:7px 10px;font-family:inherit;font-size:12px;">
+        <option value="">All types</option>
+        <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+        <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+      </select>
+      <select id="filterStatus" onchange="renderLog()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:7px 10px;font-family:inherit;font-size:12px;">
+        <option value="">All statuses</option>
+        <option>Available</option><option>Reserved</option><option>Transfused</option><option>Expired</option><option>Quarantine</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card" style="padding:0;margin-top:10px;">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Unit ID</th><th>Blood type</th><th>Collected</th><th>Expires</th><th>Source</th><th>Donor ID</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  BB.requireAuth();
+  BB.injectNav('inventory');
+
+  let editUnitId = null;
+
+  function renderBloodGrid() {
+    const stock = BB.load('inventory_stock', {});
+    let alerts = '';
+    let html = '';
+    BB.bloodTypes.forEach(t => {
+      const u = stock[t] || 0;
+      const pct = Math.min(100, Math.round(u / 80 * 100));
+      const lv = BB.stockLevel(u);
+      if (u <= 5)  alerts += `<div class="alert alert-crit">&#9888; ${t} critically low — only ${u} unit${u!==1?'s':''} left.</div>`;
+      else if (u <= 10) alerts += `<div class="alert alert-warn">&#9888; ${t} stock running low (${u} units).</div>`;
+      html += `<div class="blood-card">
+        <div class="blood-type">${t}</div>
+        <div class="blood-units">${u} units</div>
+        <div class="blood-bar-bg"><div class="blood-bar" style="width:${pct}%;background:${BB.barColor(u)}"></div></div>
+        <div style="margin-top:6px">${BB.badge(lv.label, lv.cls)}</div>
+      </div>`;
+    });
+    document.getElementById('bloodGrid').innerHTML = html;
+    document.getElementById('stockAlerts').innerHTML = alerts;
+  }
+
+  function renderLog() {
+    const ft = document.getElementById('filterType').value;
+    const fs = document.getElementById('filterStatus').value;
+    let log = BB.load('inventory', []);
+    if (ft) log = log.filter(u => u.bloodType === ft);
+    if (fs) log = log.filter(u => u.status === fs);
+    document.getElementById('logBody').innerHTML = log.length ? log.map(u => `
+      <tr>
+        <td class="text-mono text-dim">${u.id}</td>
+        <td>${BB.bloodHtml(u.bloodType)}</td>
+        <td class="text-dim">${u.collected}</td>
+        <td class="text-dim">${u.expires}</td>
+        <td>${u.source}</td>
+        <td class="text-mono text-dim">${u.donorId || '—'}</td>
+        <td>${BB.statusBadge(u.status)}</td>
+        <td>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-sm" onclick="openUnitModal('${u.id}')">Edit</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteUnit('${u.id}')">Del</button>
+          </div>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:2rem;">No units found.</td></tr>';
+  }
+
+  function updateStock() {
+    const inv = BB.load('inventory', []);
+    const stock = {};
+    BB.bloodTypes.forEach(t => { stock[t] = 0; });
+    inv.forEach(u => { if (u.status === 'Available' && stock[u.bloodType] !== undefined) stock[u.bloodType]++; });
+    BB.save('inventory_stock', stock);
+    renderBloodGrid();
+    BB.toast('Stock counts updated from unit log.', 'ok');
+  }
+
+  function openUnitModal(id = null) {
+    editUnitId = id;
+    document.getElementById('unitError').style.display = 'none';
+    document.getElementById('unitModalTitle').textContent = id ? 'Edit Blood Unit' : 'Add Blood Unit';
+    const today = new Date().toISOString().slice(0,10);
+    const exp   = new Date(); exp.setDate(exp.getDate() + 35);
+    const expStr = exp.toISOString().slice(0,10);
+    if (id) {
+      const u = BB.load('inventory',[]).find(x=>x.id===id);
+      if (u) {
+        document.getElementById('uBloodType').value = u.bloodType;
+        document.getElementById('uSource').value    = u.source;
+        document.getElementById('uCollected').value = u.collected;
+        document.getElementById('uExpires').value   = u.expires;
+        document.getElementById('uDonorId').value   = u.donorId || '';
+        document.getElementById('uStatus').value    = u.status;
+      }
+    } else {
+      document.getElementById('uBloodType').value = 'A+';
+      document.getElementById('uSource').value    = 'Walk-in';
+      document.getElementById('uCollected').value = today;
+      document.getElementById('uExpires').value   = expStr;
+      document.getElementById('uDonorId').value   = '';
+      document.getElementById('uStatus').value    = 'Available';
+    }
+    document.getElementById('unitModal').classList.add('open');
+  }
+
+  function closeUnitModal() { document.getElementById('unitModal').classList.remove('open'); editUnitId = null; }
+
+  function saveUnit() {
+    const err  = document.getElementById('unitError');
+    const col  = document.getElementById('uCollected').value;
+    const expv = document.getElementById('uExpires').value;
+    if (!col || !expv) { err.textContent='Collection and expiry dates are required.'; err.style.display='block'; return; }
+    err.style.display = 'none';
+
+    let inv = BB.load('inventory', []);
+    const data = {
+      bloodType: document.getElementById('uBloodType').value,
+      source:    document.getElementById('uSource').value,
+      collected: col,
+      expires:   expv,
+      donorId:   document.getElementById('uDonorId').value,
+      status:    document.getElementById('uStatus').value,
+    };
+    if (editUnitId) {
+      inv = inv.map(u => u.id === editUnitId ? { ...u, ...data } : u);
+    } else {
+      data.id = BB.nextId('U', 'inventory');
+      inv.unshift(data);
+      // update stock count
+      if (data.status === 'Available') {
+        const stock = BB.load('inventory_stock', {});
+        stock[data.bloodType] = (stock[data.bloodType] || 0) + 1;
+        BB.save('inventory_stock', stock);
+      }
+    }
+    BB.save('inventory', inv);
+    closeUnitModal();
+    renderBloodGrid();
+    renderLog();
+    BB.toast(editUnitId ? 'Unit updated.' : 'Blood unit added!', 'ok');
+  }
+
+  function deleteUnit(id) {
+    if (!confirm('Delete this blood unit record?')) return;
+    BB.save('inventory', BB.load('inventory',[]).filter(u=>u.id!==id));
+    renderLog();
+    BB.toast('Unit removed.', 'warn');
+  }
+
+  renderBloodGrid();
+  renderLog();
+</script>
+</body>
+</html>

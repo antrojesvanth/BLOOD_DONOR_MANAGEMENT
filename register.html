@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Create Account — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="register-wrap">
+  <div style="width:100%;max-width:580px;">
+    <div class="login-logo" style="text-align:center;margin-bottom:1.5rem;">
+      <span class="heart-big" style="font-size:36px;color:var(--red);display:block;margin-bottom:8px;">&#9829;</span>
+      <h1>Create Account</h1>
+      <p style="color:var(--tx3);font-size:13px;margin-top:4px;">Blood Bank Management — City General Hospital</p>
+    </div>
+
+    <div class="register-card">
+      <div id="errorMsg" style="background:rgba(255,80,80,0.15);border:0.5px solid rgba(255,100,100,0.3);color:#FFB0B0;padding:9px 12px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:1rem;display:none;"></div>
+      <div id="successMsg" style="background:rgba(100,220,140,0.12);border:0.5px solid rgba(100,220,140,0.25);color:#7DF0A0;padding:9px 12px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:1rem;display:none;"></div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>First name *</label>
+          <input type="text" id="firstName" placeholder="First name">
+        </div>
+        <div class="form-group">
+          <label>Last name *</label>
+          <input type="text" id="lastName" placeholder="Last name">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Email address *</label>
+        <input type="email" id="email" placeholder="your@email.com">
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Password *</label>
+          <input type="password" id="password" placeholder="Min 6 characters">
+        </div>
+        <div class="form-group">
+          <label>Confirm password *</label>
+          <input type="password" id="confirmPassword" placeholder="Repeat password">
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Role *</label>
+          <select id="role">
+            <option value="">Select role</option>
+            <option>Staff</option>
+            <option>Doctor</option>
+            <option>Admin</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Employee ID</label>
+          <input type="text" id="empId" placeholder="e.g. EMP-2024">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Department</label>
+        <select id="dept">
+          <option value="">Select department</option>
+          <option>Blood Bank</option>
+          <option>Emergency</option>
+          <option>ICU</option>
+          <option>Surgery</option>
+          <option>Oncology</option>
+          <option>General Medicine</option>
+          <option>Administration</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Phone number</label>
+        <input type="tel" id="phone" placeholder="+91 00000 00000">
+      </div>
+
+      <div style="margin-bottom:1.25rem;">
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--tx2);cursor:pointer;line-height:1.5;">
+          <input type="checkbox" id="terms" style="width:auto;padding:0;margin-top:2px;">
+          I agree to the <a href="#" style="color:#FFB0B0;">terms of service</a> and <a href="#" style="color:#FFB0B0;">privacy policy</a>
+        </label>
+      </div>
+
+      <button class="btn btn-primary" style="width:100%;padding:11px;" onclick="doRegister()">Create Account</button>
+
+      <p style="text-align:center;font-size:12px;color:var(--tx3);margin-top:1.25rem;">
+        Already have an account? <a href="login.html" style="color:#FFB0B0;">Sign in</a>
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  if (BB.isLoggedIn()) window.location.href = 'dashboard.html';
+
+  function doRegister() {
+    const firstName = document.getElementById('firstName').value.trim();
+    const lastName  = document.getElementById('lastName').value.trim();
+    const email     = document.getElementById('email').value.trim().toLowerCase();
+    const password  = document.getElementById('password').value;
+    const confirm   = document.getElementById('confirmPassword').value;
+    const role      = document.getElementById('role').value;
+    const terms     = document.getElementById('terms').checked;
+    const err       = document.getElementById('errorMsg');
+    const ok        = document.getElementById('successMsg');
+
+    err.style.display = 'none'; ok.style.display = 'none';
+
+    if (!firstName || !lastName || !email || !password || !role) {
+      err.textContent = 'Please fill in all required fields.'; err.style.display = 'block'; return;
+    }
+    if (password.length < 6) {
+      err.textContent = 'Password must be at least 6 characters.'; err.style.display = 'block'; return;
+    }
+    if (password !== confirm) {
+      err.textContent = 'Passwords do not match.'; err.style.display = 'block'; return;
+    }
+    if (!terms) {
+      err.textContent = 'Please accept the terms of service.'; err.style.display = 'block'; return;
+    }
+
+    const users = BB.load('users', []);
+    if (users.find(u => u.email.toLowerCase() === email)) {
+      err.textContent = 'An account with this email already exists.'; err.style.display = 'block'; return;
+    }
+
+    const newUser = {
+      id:    'U-' + String(users.length + 1).padStart(3, '0'),
+      name:  `${firstName} ${lastName}`,
+      email, password, role,
+      dept:  document.getElementById('dept').value,
+      phone: document.getElementById('phone').value,
+      empId: document.getElementById('empId').value,
+    };
+    users.push(newUser);
+    BB.save('users', users);
+
+    ok.textContent = `Account created successfully! Redirecting to login…`;
+    ok.style.display = 'block';
+    setTimeout(() => window.location.href = 'login.html', 2000);
+  }
+</script>
+</body>
+</html>

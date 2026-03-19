@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Donors — Blood Bank Management</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav class="navbar" id="navbar"></nav>
+
+<!-- Add/Edit Donor Modal -->
+<div class="modal-overlay" id="donorModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modalTitle">Add New Donor</span>
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+    </div>
+    <div id="modalError" style="display:none;background:rgba(255,80,80,0.15);border:0.5px solid rgba(255,100,100,0.3);color:#FFB0B0;padding:9px 12px;border-radius:var(--radius-sm);font-size:13px;margin-bottom:1rem;"></div>
+    <div class="form-row">
+      <div class="form-group"><label>First name *</label><input type="text" id="mFirstName" placeholder="First name"></div>
+      <div class="form-group"><label>Last name *</label><input type="text" id="mLastName" placeholder="Last name"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Blood type *</label>
+        <select id="mBloodType">
+          <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+          <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+        </select>
+      </div>
+      <div class="form-group"><label>Date of birth *</label><input type="date" id="mDob"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Phone *</label><input type="tel" id="mPhone" placeholder="+91 00000 00000"></div>
+      <div class="form-group"><label>Email</label><input type="email" id="mEmail" placeholder="donor@email.com"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Weight (kg)</label><input type="number" id="mWeight" placeholder="Min 50" min="50" max="200"></div>
+      <div class="form-group"><label>Last donation date</label><input type="date" id="mLastDonation"></div>
+    </div>
+    <div class="form-group">
+      <label>Status</label>
+      <select id="mStatus"><option>Active</option><option>Inactive</option><option>Deferred</option></select>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:4px;">
+      <button class="btn btn-primary" onclick="saveDonor()">Save Donor</button>
+      <button class="btn" onclick="closeModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- View Donor Modal -->
+<div class="modal-overlay" id="viewModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title">Donor Details</span>
+      <button class="modal-close" onclick="closeView()">&times;</button>
+    </div>
+    <div id="viewContent"></div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="flex-between mb-2">
+    <div>
+      <h1 class="page-title" style="margin-bottom:0;">Donors</h1>
+      <p class="page-subtitle">Manage registered blood donors</p>
+    </div>
+    <button class="btn btn-primary" onclick="openModal()">+ Add Donor</button>
+  </div>
+
+  <div style="display:flex;gap:10px;margin-bottom:1rem;flex-wrap:wrap;">
+    <div class="search-bar" style="flex:1;min-width:200px;margin-bottom:0;">
+      <input type="text" id="searchInput" placeholder="Search by name, ID or blood type..." oninput="renderTable()">
+    </div>
+    <select id="filterType" onchange="renderTable()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:9px 12px;font-family:inherit;font-size:13px;">
+      <option value="">All blood types</option>
+      <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+      <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+    </select>
+    <select id="filterStatus" onchange="renderTable()" style="background:rgba(0,0,0,0.25);border:0.5px solid var(--border);color:#fff;border-radius:var(--radius-sm);padding:9px 12px;font-family:inherit;font-size:13px;">
+      <option value="">All statuses</option>
+      <option>Active</option><option>Inactive</option><option>Deferred</option>
+    </select>
+  </div>
+
+  <div id="tableStats" style="font-size:12px;color:var(--tx3);margin-bottom:8px;"></div>
+
+  <div class="card" style="padding:0;">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Donor ID</th><th>Name</th><th>Blood type</th><th>Date of birth</th>
+            <th>Last donation</th><th>Eligible from</th><th>Phone</th><th>Status</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="donorBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+<script>
+  BB.requireAuth();
+  BB.injectNav('donors');
+
+  let editId = null;
+
+  function renderTable() {
+    const q   = document.getElementById('searchInput').value.toLowerCase();
+    const ft  = document.getElementById('filterType').value;
+    const fs  = document.getElementById('filterStatus').value;
+    let donors = BB.load('donors', []);
+
+    if (q)  donors = donors.filter(d => `${d.firstName} ${d.lastName}`.toLowerCase().includes(q) || d.id.toLowerCase().includes(q) || d.bloodType.toLowerCase().includes(q));
+    if (ft) donors = donors.filter(d => d.bloodType === ft);
+    if (fs) donors = donors.filter(d => d.status === fs);
+
+    document.getElementById('tableStats').textContent = `Showing ${donors.length} donor${donors.length!==1?'s':''}`;
+
+    document.getElementById('donorBody').innerHTML = donors.length ? donors.map(d => {
+      const elig = BB.eligibleDate(d.lastDonation);
+      const eligible = !elig || elig <= new Date();
+      const eligHtml = eligible ? BB.badge('Eligible','badge-ok')
+        : `<span class="badge badge-warn">${elig.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})}</span>`;
+      return `<tr>
+        <td class="text-mono text-dim">${d.id}</td>
+        <td style="font-weight:500;color:#fff;">${d.firstName} ${d.lastName}</td>
+        <td>${BB.bloodHtml(d.bloodType)}</td>
+        <td class="text-dim">${d.dob || '—'}</td>
+        <td class="text-dim">${d.lastDonation || '—'}</td>
+        <td>${eligHtml}</td>
+        <td class="text-dim">${d.phone}</td>
+        <td>${BB.statusBadge(d.status)}</td>
+        <td>
+          <div style="display:flex;gap:4px;">
+            <button class="btn btn-sm" onclick="viewDonor('${d.id}')">View</button>
+            <button class="btn btn-sm" onclick="openModal('${d.id}')">Edit</button>
+            <button class="btn btn-sm btn-danger" onclick="deleteDonor('${d.id}')">Del</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="9" style="text-align:center;color:var(--tx3);padding:2rem;">No donors found.</td></tr>';
+  }
+
+  function openModal(id = null) {
+    editId = id;
+    document.getElementById('modalError').style.display = 'none';
+    document.getElementById('modalTitle').textContent = id ? 'Edit Donor' : 'Add New Donor';
+    if (id) {
+      const d = BB.load('donors',[]).find(x=>x.id===id);
+      if (d) {
+        document.getElementById('mFirstName').value  = d.firstName || '';
+        document.getElementById('mLastName').value   = d.lastName || '';
+        document.getElementById('mBloodType').value  = d.bloodType || 'A+';
+        document.getElementById('mDob').value        = d.dob || '';
+        document.getElementById('mPhone').value      = d.phone || '';
+        document.getElementById('mEmail').value      = d.email || '';
+        document.getElementById('mWeight').value     = d.weight || '';
+        document.getElementById('mLastDonation').value = d.lastDonation || '';
+        document.getElementById('mStatus').value     = d.status || 'Active';
+      }
+    } else {
+      ['mFirstName','mLastName','mDob','mPhone','mEmail','mWeight','mLastDonation'].forEach(i=>document.getElementById(i).value='');
+      document.getElementById('mBloodType').value = 'A+';
+      document.getElementById('mStatus').value = 'Active';
+    }
+    document.getElementById('donorModal').classList.add('open');
+  }
+
+  function closeModal() { document.getElementById('donorModal').classList.remove('open'); editId = null; }
+
+  function saveDonor() {
+    const err = document.getElementById('modalError');
+    const f   = document.getElementById('mFirstName').value.trim();
+    const l   = document.getElementById('mLastName').value.trim();
+    const p   = document.getElementById('mPhone').value.trim();
+    if (!f || !l || !p) { err.textContent = 'First name, last name and phone are required.'; err.style.display='block'; return; }
+    err.style.display = 'none';
+
+    let donors = BB.load('donors', []);
+    const data = {
+      firstName:    f,
+      lastName:     l,
+      bloodType:    document.getElementById('mBloodType').value,
+      dob:          document.getElementById('mDob').value,
+      phone:        p,
+      email:        document.getElementById('mEmail').value,
+      weight:       document.getElementById('mWeight').value,
+      lastDonation: document.getElementById('mLastDonation').value,
+      status:       document.getElementById('mStatus').value,
+    };
+
+    if (editId) {
+      donors = donors.map(d => d.id === editId ? { ...d, ...data } : d);
+    } else {
+      data.id = BB.nextId('D', 'donors');
+      donors.push(data);
+    }
+    BB.save('donors', donors);
+    closeModal();
+    renderTable();
+    BB.toast(editId ? 'Donor updated.' : 'Donor registered!', 'ok');
+  }
+
+  function deleteDonor(id) {
+    if (!confirm('Delete this donor record?')) return;
+    BB.save('donors', BB.load('donors',[]).filter(d=>d.id!==id));
+    renderTable();
+    BB.toast('Donor removed.', 'warn');
+  }
+
+  function viewDonor(id) {
+    const d = BB.load('donors',[]).find(x=>x.id===id);
+    if (!d) return;
+    const elig = BB.isEligible(d.lastDonation);
+    document.getElementById('viewContent').innerHTML = `
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:1.5rem;">
+        <div style="width:56px;height:56px;border-radius:50%;background:var(--red2);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:500;">${d.firstName[0]}${d.lastName[0]}</div>
+        <div><div style="font-size:18px;font-weight:500;">${d.firstName} ${d.lastName}</div><div style="color:var(--tx3);font-size:13px;">${d.id}</div></div>
+        ${BB.statusBadge(d.status)}
+      </div>
+      <div class="form-row" style="margin-bottom:12px;">
+        <div><div class="text-dim" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px;">Blood type</div><div style="font-size:26px;font-weight:500;color:#FFB0B0;">${d.bloodType}</div></div>
+        <div><div class="text-dim" style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px;">Eligible to donate</div><div style="font-size:15px;">${elig ? BB.badge('Yes — eligible now','badge-ok') : BB.badge('Not yet eligible','badge-warn')}</div></div>
+      </div>
+      <hr class="divider">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
+        <div><span class="text-dim">Date of birth:</span> ${d.dob||'—'}</div>
+        <div><span class="text-dim">Weight:</span> ${d.weight?d.weight+' kg':'—'}</div>
+        <div><span class="text-dim">Phone:</span> ${d.phone}</div>
+        <div><span class="text-dim">Email:</span> ${d.email||'—'}</div>
+        <div><span class="text-dim">Last donation:</span> ${d.lastDonation||'—'}</div>
+        <div><span class="text-dim">Next eligible:</span> ${BB.eligibleDate(d.lastDonation)?BB.eligibleDate(d.lastDonation).toLocaleDateString('en-IN'):'Now'}</div>
+      </div>
+      <div style="margin-top:1.5rem;display:flex;gap:8px;">
+        <button class="btn btn-primary" onclick="closeView();openModal('${d.id}')">Edit</button>
+        <button class="btn" onclick="closeView()">Close</button>
+      </div>`;
+    document.getElementById('viewModal').classList.add('open');
+  }
+
+  function closeView() { document.getElementById('viewModal').classList.remove('open'); }
+
+  renderTable();
+</script>
+</body>
+</html>
